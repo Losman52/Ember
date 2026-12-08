@@ -134,51 +134,58 @@ public class EmberMessagingService extends FirebaseMessagingService {
         RemoteMessage.Notification n = msg.getNotification();
         boolean isMessage = "message".equals(d.get("kind"));
         if (isMessage) receipt(d.get("id"));
-        if (isMessage && MainActivity.onScreen) return; // the open chat updates live
+        if (isMessage && MainActivity.onScreen && "chat".equals(prefs().getString("emberTab", null))) return; // chat on screen updates live
 
         String text = unlock(d.get("preview"), d.get("preview_nonce"));
         if (text == null) text = d.get("fallback") != null ? d.get("fallback") : (n != null && n.getBody() != null ? n.getBody() : "New message");
         String title = d.get("title") != null ? d.get("title") : (n != null && n.getTitle() != null ? n.getTitle() : "Ember");
 
-        channels(this);
+        show(this, d.get("kind"), title, text, d.get("tag") != null ? d.get("tag") : d.get("id"), d.get("url"), true);
+    }
 
-        Intent open = new Intent(this, MainActivity.class);
+    /** Shows a normal phone notification (sound, vibration, pop-up). Also used for your own changes. */
+    static void show(Context ctx, String kind, String title, String text, String tagIn, String url, boolean countUnread) {
+        boolean isMessage = "message".equals(kind);
+        channels(ctx);
+        SharedPreferences prefs = ctx.getSharedPreferences("CapacitorStorage", MODE_PRIVATE);
+
+        Intent open = new Intent(ctx, MainActivity.class);
         open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        if (d.get("url") != null) open.putExtra("emberUrl", d.get("url"));
-        PendingIntent pi = PendingIntent.getActivity(this, (int) System.currentTimeMillis(), open,
+        if (url != null) open.putExtra("emberUrl", url);
+        PendingIntent pi = PendingIntent.getActivity(ctx, (int) System.currentTimeMillis(), open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-        String tag = d.get("tag") != null ? d.get("tag") : (d.get("id") != null ? d.get("id") : "ember-" + System.currentTimeMillis());
+        String tag = tagIn != null ? tagIn : "ember-" + System.currentTimeMillis();
 
-        // Unread count for the dot / number on the home-screen icon.
-        int unread = prefs().getInt(UNREAD, 0) + 1;
-        prefs().edit().putInt(UNREAD, unread).apply();
+        int unread = prefs.getInt(UNREAD, 0);
+        if (countUnread) { unread++; prefs.edit().putInt(UNREAD, unread).apply(); }
 
         Bitmap logo = null;
-        try { logo = BitmapFactory.decodeResource(getResources(), R.drawable.ember_logo); } catch (Exception ignored) { }
+        try (java.io.InputStream in = ctx.getAssets().open("public/logo.png")) { logo = BitmapFactory.decodeStream(in); } catch (Exception ignored) { }
+        int small = ctx.getResources().getIdentifier("ic_stat_ember", "drawable", ctx.getPackageName());
 
-        NotificationCompat.Builder b = new NotificationCompat.Builder(this, isMessage ? CH_MESSAGES : CH_UPDATES)
-                .setSmallIcon(R.drawable.ic_stat_ember)      // white silhouette of logo.png (status bar)
-                .setLargeIcon(logo)                          // full-colour logo.png in the pop-up
+        NotificationCompat.Builder b = new NotificationCompat.Builder(ctx, isMessage ? CH_MESSAGES : CH_UPDATES)
+                .setSmallIcon(small)
+                .setLargeIcon(logo)
                 .setColor(0xFFC2410C)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(text))
                 .setAutoCancel(true)
                 .setContentIntent(pi)
-                .setPriority(NotificationCompat.PRIORITY_HIGH)   // heads-up pop-up on Android 7 and older
-                .setDefaults(NotificationCompat.DEFAULT_ALL)     // sound + vibration on Android 7 and older
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setDefaults(NotificationCompat.DEFAULT_ALL)
                 .setVibrate(VIBRATE)
                 .setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))
-                .setNumber(unread)                               // count shown on the app icon
                 .setBadgeIconType(NotificationCompat.BADGE_ICON_SMALL)
                 .setOnlyAlertOnce(false)
                 .setWhen(System.currentTimeMillis())
                 .setShowWhen(true)
                 .setCategory(isMessage ? NotificationCompat.CATEGORY_MESSAGE : NotificationCompat.CATEGORY_SOCIAL);
+        if (countUnread) b.setNumber(unread);
 
         try {
-            NotificationManagerCompat.from(this).notify(tag, 1, b.build());
+            NotificationManagerCompat.from(ctx).notify(tag, 1, b.build());
         } catch (Exception ignored) {
             // SecurityException when notifications are turned off for Ember.
         }
