@@ -43,23 +43,22 @@ async function receipt(messageId) {
   } catch { /* marked when the app is next opened instead */ }
 }
 
-// Is Ember really open on screen right now?
+// Is Ember really open on screen right now, and is the Chat tab showing?
 // iPhone keeps reporting a backgrounded (frozen) Ember window as "visible" and "focused",
-// which used to make every notification silent and vanish after 1.5s. So the window is
-// asked directly: only a live page on screen can answer, a frozen one stays quiet.
-async function onScreenNow() {
+// so the window is asked directly: only a live page on screen can answer, a frozen one stays quiet.
+async function screenState() {
   const wins = await clients.matchAll({ type: 'window', includeUncontrolled: true });
   const candidates = wins.filter((w) => w.visibilityState === 'visible');
-  if (!candidates.length) return false;
-  const answers = candidates.map((w) => new Promise((resolve) => {
+  const answers = await Promise.all(candidates.map((w) => new Promise((resolve) => {
     try {
       const ch = new MessageChannel();
-      const timer = setTimeout(() => resolve(false), 400);
-      ch.port1.onmessage = (e) => { clearTimeout(timer); resolve(!!(e.data && e.data.visible)); };
+      const timer = setTimeout(() => resolve(null), 400);
+      ch.port1.onmessage = (e) => { clearTimeout(timer); resolve(e.data || null); };
       w.postMessage({ type: 'ember-onscreen?' }, [ch.port2]);
-    } catch { resolve(false); }
-  }));
-  return (await Promise.all(answers)).some(Boolean);
+    } catch { resolve(null); }
+  })));
+  const live = answers.filter((a) => a && a.visible);
+  return { onScreen: live.length > 0, chat: live.some((a) => a.chat) };
 }
 
 // Red dot with the unread count on the home-screen icon: one per notification still waiting.
@@ -67,7 +66,7 @@ async function onScreenNow() {
 async function updateBadge() {
   if (!self.navigator.setAppBadge) return;
   try {
-    const shown = (await self.registration.getNotifications()).filter((n) => n.tag !== 'onscreen');
+    const shown = (await self.registration.getNotifications()).filter((n) => n.tag !== 'onscreen' && !String(n.tag).startsWith('self-'));
     const count = Math.max(shown.length, 1);
     await self.navigator.setAppBadge(count);
   } catch {
@@ -79,15 +78,13 @@ self.addEventListener('push', (event) => {
   let d = {};
   try { d = event.data ? event.data.json() : {}; } catch { d = {}; }
   event.waitUntil((async () => {
-    const [onScreen, unlocked] = await Promise.all([onScreenNow().catch(() => false), unlock(d.preview, d.preview_nonce)]);
+    const [screen, unlocked] = await Promise.all([screenState().catch(() => ({})), unlock(d.preview, d.preview_nonce)]);
     const text = unlocked || d.fallback || 'New message';
     if (d.kind === 'message') await receipt(d.id);
-    // iPhone cancels notifications for apps that receive a push without showing anything,
-    // so a pop-up is always shown; when Ember is really on screen it is short and silent.
-    if (onScreen) {
-      // Ember shows its own pop-up at the top of the screen instead (except messages on the Chat tab).
-      const wins = await clients.matchAll({ type: 'window', includeUncontrolled: true });
-      wins.forEach((w) => w.postMessage({ type: 'ember-popup', kind: d.kind, id: d.id, title: d.title || 'Ember', body: text }));
+    // A message while the Chat tab is on screen appears in the chat itself. iPhone cancels
+    // notifications for apps that receive a push without showing anything, so a short,
+    // silent one is shown and removed. Everything else is a normal phone notification.
+    if (d.kind === 'message' && screen.onScreen && screen.chat) {
       await self.registration.showNotification(d.title || 'Ember', { body: text, tag: 'onscreen', silent: true, icon: 'logo.png' });
       await new Promise((r) => setTimeout(r, 1500));
       (await self.registration.getNotifications({ tag: 'onscreen' })).forEach((x) => x.close());
@@ -125,7 +122,7 @@ self.addEventListener('notificationclose', (event) => { event.waitUntil(updateBa
 async function updateBadgeAfterClose() {
   if (!self.navigator.setAppBadge) return;
   try {
-    const left = (await self.registration.getNotifications()).filter((n) => n.tag !== 'onscreen').length;
+    const left = (await self.registration.getNotifications()).filter((n) => n.tag !== 'onscreen' && !String(n.tag).startsWith('self-')).length;
     if (left > 0) await self.navigator.setAppBadge(left);
     else if (self.navigator.clearAppBadge) await self.navigator.clearAppBadge();
   } catch { /* ignore */ }
