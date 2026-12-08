@@ -15,7 +15,8 @@
     var t = text.slice(0, i) + 'You' + text.slice(i + me.length);
     return t.replace(/^(\S*\s?)You feels /, '$1You feel ')
             .replace('added to their story', 'added to your story')
-            .replace('You liked your story', 'You liked their story');
+            .replace('You liked your story', 'You liked their story')
+            .replace(/\b(your|their) mood\b/, function (m, w) { return (w === 'your' ? 'their' : 'your') + ' mood'; });
   }
 
   window.emberSelfNotify = function (n) {
