@@ -43,30 +43,66 @@ async function receipt(messageId) {
   } catch { /* marked when the app is next opened instead */ }
 }
 
+// Is Ember really open on screen right now?
+// iPhone keeps reporting a backgrounded (frozen) Ember window as "visible" and "focused",
+// which used to make every notification silent and vanish after 1.5s. So the window is
+// asked directly: only a live page on screen can answer, a frozen one stays quiet.
+async function onScreenNow() {
+  const wins = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+  const candidates = wins.filter((w) => w.visibilityState === 'visible');
+  if (!candidates.length) return false;
+  const answers = candidates.map((w) => new Promise((resolve) => {
+    try {
+      const ch = new MessageChannel();
+      const timer = setTimeout(() => resolve(false), 400);
+      ch.port1.onmessage = (e) => { clearTimeout(timer); resolve(!!(e.data && e.data.visible)); };
+      w.postMessage({ type: 'ember-onscreen?' }, [ch.port2]);
+    } catch { resolve(false); }
+  }));
+  return (await Promise.all(answers)).some(Boolean);
+}
+
+// Red dot with the unread count on the home-screen icon: one per notification still waiting.
+// Opening Ember clears the notifications and the badge.
+async function updateBadge() {
+  if (!self.navigator.setAppBadge) return;
+  try {
+    const shown = (await self.registration.getNotifications()).filter((n) => n.tag !== 'onscreen');
+    const count = Math.max(shown.length, 1);
+    await self.navigator.setAppBadge(count);
+  } catch {
+    try { await self.navigator.setAppBadge(); } catch { /* badges not allowed */ }
+  }
+}
+
 self.addEventListener('push', (event) => {
   let d = {};
   try { d = event.data ? event.data.json() : {}; } catch { d = {}; }
   event.waitUntil((async () => {
-    // Skip the pop-up if Ember is open on screen right now (it updates live instead).
-    const wins = await clients.matchAll({ type: 'window', includeUncontrolled: true });
-    const onScreen = wins.some((w) => w.visibilityState === 'visible' && w.focused !== false);
-    const text = (await unlock(d.preview, d.preview_nonce)) || d.fallback || 'New message';
+    const [onScreen, unlocked] = await Promise.all([onScreenNow().catch(() => false), unlock(d.preview, d.preview_nonce)]);
+    const text = unlocked || d.fallback || 'New message';
     if (d.kind === 'message') await receipt(d.id);
     // iPhone cancels notifications for apps that receive a push without showing anything,
-    // so a pop-up is always shown; when Ember is on screen it is short and silent.
+    // so a pop-up is always shown; when Ember is really on screen it is short and silent.
     if (onScreen) {
-      await self.registration.showNotification(d.title || 'Ember', { body: text, tag: 'onscreen', silent: true });
-      setTimeout(() => self.registration.getNotifications({ tag: 'onscreen' }).then((n) => n.forEach((x) => x.close())), 1500);
+      await self.registration.showNotification(d.title || 'Ember', { body: text, tag: 'onscreen', silent: true, icon: 'logo.png' });
+      await new Promise((r) => setTimeout(r, 1500));
+      (await self.registration.getNotifications({ tag: 'onscreen' })).forEach((x) => x.close());
       return;
     }
-    if (self.navigator.setAppBadge) self.navigator.setAppBadge().catch(() => {});
     await self.registration.showNotification(d.title || 'Ember', {
       body: text,
-      tag: d.tag || d.id || undefined,
+      tag: d.tag || d.id || ('ember-' + Date.now()),
+      renotify: true, // sound and vibrate again even when replacing an older notification
+      silent: false,
+      requireInteraction: false,
+      vibrate: [200, 100, 200],
+      timestamp: Date.now(),
       data: { url: d.url || './' },
-      icon: 'icon-192.png',
-      badge: 'icon-192.png',
+      icon: 'logo.png',
+      badge: 'notification-badge.png',
     });
+    await updateBadge();
   })());
 });
 
@@ -74,8 +110,20 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const url = new URL(event.notification.data?.url || './', self.registration.scope).href;
   event.waitUntil((async () => {
+    await updateBadgeAfterClose();
     const wins = await clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const w of wins) { if ('focus' in w) { w.postMessage({ type: 'open', url }); return w.focus(); } }
     return clients.openWindow(url);
   })());
 });
+
+self.addEventListener('notificationclose', (event) => { event.waitUntil(updateBadgeAfterClose()); });
+
+async function updateBadgeAfterClose() {
+  if (!self.navigator.setAppBadge) return;
+  try {
+    const left = (await self.registration.getNotifications()).filter((n) => n.tag !== 'onscreen').length;
+    if (left > 0) await self.navigator.setAppBadge(left);
+    else if (self.navigator.clearAppBadge) await self.navigator.clearAppBadge();
+  } catch { /* ignore */ }
+}
