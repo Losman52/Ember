@@ -41,8 +41,8 @@ public class EmberMessagingService extends FirebaseMessagingService {
     // New channel ids. Android never lets an app change a channel's sound, vibration or
     // importance after it is first created, so the old "messages" / "updates" channels
     // (created quiet on some phones) are replaced rather than edited.
-    public static final String CH_MESSAGES = "chat_msg";
-    public static final String CH_UPDATES = "ember_updates";
+    public static final String CH_MESSAGES = "ember_chat";
+    public static final String CH_UPDATES = "ember_news";
     private static final long[] VIBRATE = {0, 250, 150, 250};
     private static final String UNREAD = "emberUnreadCount";
 
@@ -64,7 +64,7 @@ public class EmberMessagingService extends FirebaseMessagingService {
         msgs.enableLights(true);
         msgs.setLightColor(0xFFC2410C);
         msgs.setShowBadge(true);
-        msgs.setLockscreenVisibility(android.app.Notification.VISIBILITY_PRIVATE);
+        msgs.setLockscreenVisibility(android.app.Notification.VISIBILITY_PUBLIC);
         nm.createNotificationChannel(msgs);
 
         NotificationChannel upd = new NotificationChannel(CH_UPDATES, "Tasks, savings and stories", NotificationManager.IMPORTANCE_HIGH);
@@ -72,11 +72,15 @@ public class EmberMessagingService extends FirebaseMessagingService {
         upd.enableVibration(true);
         upd.setVibrationPattern(VIBRATE);
         upd.setShowBadge(true);
+        upd.enableLights(true);
+        upd.setLightColor(0xFFC2410C);
+        upd.setLockscreenVisibility(android.app.Notification.VISIBILITY_PUBLIC);
         nm.createNotificationChannel(upd);
 
         // Remove the old quiet channels so they do not linger in Settings.
-        try { nm.deleteNotificationChannel("messages"); } catch (Exception ignored) { }
-        try { nm.deleteNotificationChannel("updates"); } catch (Exception ignored) { }
+        for (String old : new String[]{"messages", "updates", "chat_msg", "ember_updates"}) {
+            try { nm.deleteNotificationChannel(old); } catch (Exception ignored) { }
+        }
     }
 
     private SharedPreferences prefs() {
@@ -181,7 +185,8 @@ public class EmberMessagingService extends FirebaseMessagingService {
                 .setOnlyAlertOnce(false)
                 .setWhen(System.currentTimeMillis())
                 .setShowWhen(true)
-                .setCategory(isMessage ? NotificationCompat.CATEGORY_MESSAGE : NotificationCompat.CATEGORY_SOCIAL);
+                .setCategory(isMessage ? NotificationCompat.CATEGORY_MESSAGE : NotificationCompat.CATEGORY_SOCIAL)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC);
         if (countUnread) b.setNumber(unread);
 
         try {
