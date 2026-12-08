@@ -7,3 +7,4 @@
 .em-editor{z-index:50}
 .em-size{display:flex;align-items:center;gap:12px;color:#fff}
 .em-size input{flex:1;accent-color:#fff}
+.vtime{white-space:nowrap;flex:none;min-width:max-content}.voice .speed{flex:none;white-space:nowrap}.wave{min-width:0}
