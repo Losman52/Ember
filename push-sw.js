@@ -85,6 +85,9 @@ self.addEventListener('push', (event) => {
     // iPhone cancels notifications for apps that receive a push without showing anything,
     // so a pop-up is always shown; when Ember is really on screen it is short and silent.
     if (onScreen) {
+      // Ember shows its own pop-up at the top of the screen instead (except messages on the Chat tab).
+      const wins = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+      wins.forEach((w) => w.postMessage({ type: 'ember-popup', kind: d.kind, id: d.id, title: d.title || 'Ember', body: text }));
       await self.registration.showNotification(d.title || 'Ember', { body: text, tag: 'onscreen', silent: true, icon: 'logo.png' });
       await new Promise((r) => setTimeout(r, 1500));
       (await self.registration.getNotifications({ tag: 'onscreen' })).forEach((x) => x.close());
