@@ -1,5 +1,11 @@
 # Android (APK) notification fix
 
+> **Already applied to `ember.apk` (version 26210081).** That APK was patched directly and
+> signed with a **new key** (SHA-1 `63:77:CB:46:B1:C3:73:CC:FD:D0:82:EB:FF:42:36:23:C1:A7:1D:6A`),
+> so Ember must be uninstalled on the Android phone before installing it, then restored with the
+> recovery key. Future APKs must be signed with that same new key.
+> The steps below are for applying the same fix in the source project.
+
 The APK cannot be rebuilt from this repo: it only holds the built app. Apply these changes
 to the Ember source project, then build and sign the APK with the **same key as before**
 (so it installs over the existing app without losing anything).
@@ -9,7 +15,7 @@ Copy `EmberMessagingService.java` over
 `android/app/src/main/java/uk/losman/ember/EmberMessagingService.java`.
 
 What it fixes:
-- New channels `ember_messages` / `ember_updates` with sound, vibration and HIGH importance
+- New channels `chat_msg` / `ember_updates` with sound, vibration and HIGH importance
   (heads-up pop-up). Android never lets an app change a channel's sound once it exists, so
   the old quiet `messages` / `updates` channels are deleted and replaced.
 - Unread count on the home-screen icon (`setNumber` + `setShowBadge`).
@@ -43,13 +49,13 @@ public void onResume() {
 ## 4. AndroidManifest.xml
 ```xml
 <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id"
-           android:value="ember_messages" />
+           android:value="chat_msg" />
 ```
 
 ## 5. Web code (the `createChannel` calls in the notifications file)
 Change the two channel ids so the app stops recreating the old quiet channels:
 ```js
-await PushNotifications.createChannel({ id: 'ember_messages', name: 'Messages', importance: 5, visibility: 0, vibration: true, lights: true, lightColor: '#C2410C' });
+await PushNotifications.createChannel({ id: 'chat_msg', name: 'Messages', importance: 5, visibility: 0, vibration: true, lights: true, lightColor: '#C2410C' });
 await PushNotifications.createChannel({ id: 'ember_updates', name: 'Tasks, savings and stories', importance: 4, visibility: 0, vibration: true });
 ```
 
@@ -58,7 +64,7 @@ Send messages to Android with high priority, or a phone in standby can hold them
 ```json
 { "message": { "token": "...", "data": { ... }, "android": { "priority": "high" } } }
 ```
-If it also sends `android.notification.channel_id`, set it to `ember_messages`.
+If it also sends `android.notification.channel_id`, set it to `chat_msg`.
 
 ## After installing the new APK
 Open Ember once. Then in **Settings › Apps › Ember › Notifications** check that notifications

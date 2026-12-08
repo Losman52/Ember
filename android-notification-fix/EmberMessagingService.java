@@ -41,7 +41,7 @@ public class EmberMessagingService extends FirebaseMessagingService {
     // New channel ids. Android never lets an app change a channel's sound, vibration or
     // importance after it is first created, so the old "messages" / "updates" channels
     // (created quiet on some phones) are replaced rather than edited.
-    public static final String CH_MESSAGES = "ember_messages";
+    public static final String CH_MESSAGES = "chat_msg";
     public static final String CH_UPDATES = "ember_updates";
     private static final long[] VIBRATE = {0, 250, 150, 250};
     private static final String UNREAD = "emberUnreadCount";
