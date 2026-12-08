@@ -8,3 +8,4 @@
 .em-size{display:flex;align-items:center;gap:12px;color:#fff}
 .em-size input{flex:1;accent-color:#fff}
 .vtime{white-space:nowrap;flex:none;min-width:max-content}.voice .speed{flex:none;white-space:nowrap}.wave{min-width:0}
+.em-navic{position:relative;display:inline-flex}.em-unread{position:absolute;top:-1px;right:-5px;width:10px;height:10px;border-radius:50%;background:#ef4444;box-shadow:0 0 0 2px rgba(0,0,0,.3)}
